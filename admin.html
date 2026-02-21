@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="robots" content="noindex, nofollow">
+  <title>甜蜜果園 - 管理後台 (進階編輯版)</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+  <style>
+      body { font-family: "Microsoft JhengHei", sans-serif; padding: 20px; background: #eee; }
+      #loginOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #fce4ec; display: flex; justify-content: center; align-items: center; z-index: 9999; }
+      .login-box { background: white; padding: 30px; border-radius: 15px; text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.1); width: 300px; }
+      #adminContent { display: none; }
+      .card { background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+      table { width: 100%; border-collapse: collapse; background: white; font-size: 0.8em; }
+      th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+      th { background: #d32f2f; color: white; white-space: nowrap; }
+      .btn { padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; margin: 2px; }
+      .btn-save { background: #4caf50; color: white; }
+      .btn-del { background: #f44336; color: white; }
+      .search-box { width: 100%; padding: 12px; margin-bottom: 20px; border: 2px solid #d32f2f; border-radius: 8px; font-size: 1em; box-sizing: border-box; }
+      .edit-input { width: 100%; padding: 5px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+      .admin-note { background-color: #fff9c4; }
+      
+      /* 【新增點】分類標籤 CSS */
+      .tab-bar { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
+      .tab { padding: 10px 20px; background: #e0e0e0; cursor: pointer; border-radius: 8px; font-weight: bold; color: #333; }
+      .tab.active { background: #d32f2f; color: white; }
+  </style>
+</head>
+<body>
+ 
+  <div id="loginOverlay">
+      <div class="login-box">
+          <h2 style="color:#d32f2f;">管理員登入</h2>
+          <input type="email" id="adminEmail" placeholder="帳號(Email)" style="width:90%; margin-bottom:10px; padding:10px;">
+          <input type="password" id="adminPassword" placeholder="密碼" style="width:90%; margin-bottom:10px; padding:10px;">
+          <button class="btn btn-save" onclick="login()" style="width:100%;">登入系統</button>
+          <p id="loginError" style="color:red; font-size:0.9em;"></p>
+      </div>
+  </div>
+ 
+  <div id="adminContent">
+      <div class="card">
+          <button class="btn" onclick="firebase.auth().signOut()" style="float:right; background:#757575; color:white;">登出</button>
+          <h2>⚙️ 系統設定</h2>
+          禮盒單價(1盒)：<input type="number" id="p1" style="width:80px;"> | 
+          (2盒↑)：<input type="number" id="p2" style="width:80px;"> | 
+          透明盒：<input type="number" id="p3" style="width:80px;"> | 
+          接單：<select id="sOpen"><option value="true">🟢 開啟</option><option value="false">🔴 關閉</option></select>
+          <button class="btn btn-save" onclick="saveSettings()">儲存設定</button>
+      </div>
+ 
+      <div class="card">
+          <h2>📦 訂單管理 (全欄位即時編輯)</h2>
+          
+          <div class="tab-bar">
+              <div class="tab active" onclick="switchTab('待處理', this)">待處理</div>
+              <div class="tab" onclick="switchTab('已收單', this)">已收單</div>
+              <div class="tab" onclick="switchTab('備貨中', this)">備貨中</div>
+              <div class="tab" onclick="switchTab('已寄出', this)">已寄出</div>
+              <div class="tab" onclick="switchTab('已完成', this)">已完成</div>
+              <div class="tab" onclick="switchTab('全部', this)">全部訂單</div>
+          </div>
+          <button class="btn btn-save" onclick="exportExcel()" style="margin-bottom: 15px; background-color: #1976d2;">📥 匯出當前分類為 Excel</button>
+          
+          <input type="text" id="masterSearch" class="search-box" placeholder="🔍 萬用搜尋：姓名 B、聯絡人 A、手機、編號..." onkeyup="filterOrders()">
+          <div style="overflow-x: auto;">
+               <table id="orderTable">
+                   <thead>
+                       <tr>
+                           <th>編號/時間</th>
+                           <th>姓名 (B)</th>
+                           <th>主要聯絡人 (A)</th>
+                           <th>電話/地址</th>
+                           <th>品項/數量</th>
+                           <th>總金額</th>
+                           <th>管理員私密備註</th>
+                           <th>出貨狀態</th>
+                           <th>操作</th>
+                       </tr>
+                   </thead>
+                   <tbody id="orderList"></tbody>
+               </table>
+          </div>
+      </div>
+  </div>
+ 
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyBox8U3lDyh1dVTBMgDVjY8R28X0qeVgRE",
+    authDomain: "sweet-orchard.firebaseapp.com",
+    projectId: "sweet-orchard",
+    storageBucket: "sweet-orchard.firebasestorage.app",
+    messagingSenderId: "989105837729",
+    appId: "1:989105837729:web:35047c69adfb18542a82e0"
+   };
+ 
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+  const auth = firebase.auth();
+
+  // 【新增點】用於分類的全域變數
+  let currentTab = '待處理';
+  let allOrdersData = [];
+ 
+  function login() {
+      const email = document.getElementById("adminEmail").value;
+      const pwd = document.getElementById("adminPassword").value;
+      auth.signInWithEmailAndPassword(email, pwd).catch(e => { document.getElementById("loginError").innerText = e.message; });
+   }
+ 
+  auth.onAuthStateChanged(user => {
+      if (user) {
+          document.getElementById("loginOverlay").style.display = "none";
+          document.getElementById("adminContent").style.display = "block";
+          loadSettings();
+          loadOrders();
+          autoCleanOldOrders(); // 【新增點】登入時執行自動清理
+      } else {
+          document.getElementById("loginOverlay").style.display = "flex";
+      }
+  });
+ 
+  function loadSettings() {
+      db.collection("settings").doc("prices").get().then(doc => {
+          if(doc.exists) {
+               const d = doc.data();
+              document.getElementById("p1").value = d.priceGiftBox || 700;
+              document.getElementById("p2").value = d.priceGiftBox2 || 650;
+              document.getElementById("p3").value = d.priceOneCatty || 0;
+              document.getElementById("sOpen").value = String(d.storeOpen);
+          }
+      });
+   }
+ 
+  function saveSettings() {
+      db.collection("settings").doc("prices").set({
+          priceGiftBox: Number(document.getElementById("p1").value),
+          priceGiftBox2: Number(document.getElementById("p2").value),
+          priceOneCatty: Number(document.getElementById("p3").value),
+          storeOpen: document.getElementById("sOpen").value === "true"
+      }).then(() => alert("設定已更新"));
+   }
+ 
+  function loadOrders() {
+      db.collection("orders").orderBy("orderTime", "desc").onSnapshot(snap => {
+          allOrdersData = [];
+          snap.forEach(doc => {
+               allOrdersData.push({ id: doc.id, ...doc.data() });
+          });
+          renderTable(); // 【新增點】將原本印出 HTML 的部分獨立出來以便切換分類
+      });
+   }
+
+  // 【新增點】切換分類標籤
+  function switchTab(tabName, element) {
+      currentTab = tabName;
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      element.classList.add('active');
+      renderTable();
+  }
+
+  // 【新增點】依照當前分類渲染表格 (內容與您原代碼完全一致)
+  function renderTable() {
+      const list = document.getElementById("orderList");
+      list.innerHTML = "";
+      
+      const filteredOrders = allOrdersData.filter(o => currentTab === '全部' || o.status === currentTab);
+
+      filteredOrders.forEach(o => {
+          const id = o.id;
+          list.innerHTML += `
+               <tr class="order-row">
+                  <td><strong>${o.orderID}</strong><br><small>${o.orderTime ? o.orderTime.toDate().toLocaleString() : ''}</small></td>
+                   <td><input type="text" class="edit-input" id="name-${id}" value="${o.customerName}"></td>
+                   <td><input type="text" class="edit-input" id="ref-${id}" value="${o.referrer || ''}"></td>
+                   <td>
+                      <input type="text" class="edit-input" id="phone-${id}" value="${o.customerPhone}"><br>
+                      <input type="text" class="edit-input" id="addr-${id}" value="${o.customerAddress}">
+                   </td>
+                   <td>
+                      ${o.productName}<br>
+                      <input type="number" class="edit-input" id="qty-${id}" value="${o.quantity}" style="width:60px;">
+                   </td>
+                   <td><input type="number" class="edit-input" id="total-${id}" value="${o.totalPrice}" style="width:80px;"></td>
+                   <td><textarea class="edit-input admin-note" id="anote-${id}">${o.adminNote || ''}</textarea></td>
+                   <td>
+                       <select id="st-${id}">
+                           <option value="待處理" ${o.status=='待處理'?'selected':''}>待處理</option>
+                           <option value="已收單" ${o.status=='已收單'?'selected':''}>已收單</option>
+                           <option value="備貨中" ${o.status=='備貨中'?'selected':''}>備貨中</option>
+                           <option value="已寄出" ${o.status=='已寄出'?'selected':''}>已寄出</option>
+                           <option value="已完成" ${o.status=='已完成'?'selected':''}>已完成</option>
+                       </select>
+                   </td>
+                   <td>
+                       <button class="btn btn-save" onclick="updateOrder('${id}')">儲存</button>
+                       <button class="btn btn-del" onclick="deleteOrder('${id}')">刪除</button>
+                   </td>
+               </tr>`;
+      });
+  }
+ 
+  function updateOrder(id) {
+      const data = {
+          customerName: document.getElementById(`name-${id}`).value,
+          referrer: document.getElementById(`ref-${id}`).value,
+          customerPhone: document.getElementById(`phone-${id}`).value,
+          customerAddress: document.getElementById(`addr-${id}`).value,
+          quantity: Number(document.getElementById(`qty-${id}`).value),
+          totalPrice: Number(document.getElementById(`total-${id}`).value),
+          adminNote: document.getElementById(`anote-${id}`).value,
+          status: document.getElementById(`st-${id}`).value
+      };
+      db.collection("orders").doc(id).update(data).then(() => alert("訂單已修正！"));
+   }
+ 
+  function filterOrders() {
+      const key = document.getElementById("masterSearch").value.toLowerCase();
+      document.querySelectorAll(".order-row").forEach(row => {
+          row.style.display = row.innerText.toLowerCase().includes(key) ? "" : "none";
+      });
+   }
+ 
+  function deleteOrder(id) {
+      if(confirm("確定永久刪除此訂單？")) db.collection("orders").doc(id).delete();
+   }
+
+  // 【新增點】匯出當前分類 Excel 功能
+  function exportExcel() {
+      const filteredOrders = allOrdersData.filter(o => currentTab === '全部' || o.status === currentTab);
+      if(filteredOrders.length === 0) {
+          alert("當前分類無訂單可匯出！");
+          return;
+      }
+      
+      const exportData = filteredOrders.map(o => ({
+          "下單日期": o.orderTime ? o.orderTime.toDate().toLocaleString() : '',
+          "訂單編號": o.orderID,
+          "姓名(B)": o.customerName,
+          "主要聯絡人(A)": o.referrer,
+          "電話": o.customerPhone,
+          "地址": o.customerAddress,
+          "品項": o.productName,
+          "數量": o.quantity,
+          "總金額": o.totalPrice,
+          "付款方式": o.paymentMethod,
+          "客戶備註": o.note,
+          "管理員備註": o.adminNote,
+          "狀態": o.status
+      }));
+
+      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "訂單列表");
+      XLSX.writeFile(workbook, `甜蜜果園_${currentTab}訂單_${new Date().toLocaleDateString().replace(/\//g, '-')}.xlsx`);
+  }
+
+  // 【新增點】登入時自動刪除「已完成」且超過 30 天的訂單
+  async function autoCleanOldOrders() {
+      const thirtyDaysAgo = new Date();
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+      
+      try {
+          const oldOrdersSnap = await db.collection("orders").where("status", "==", "已完成").get();
+          let deleteCount = 0;
+          
+          oldOrdersSnap.forEach(doc => {
+              const data = doc.data();
+              // 檢查日期是否超過 30 天
+              if(data.orderTime && data.orderTime.toDate() < thirtyDaysAgo) {
+                  db.collection("orders").doc(doc.id).delete();
+                  deleteCount++;
+              }
+          });
+          
+          if(deleteCount > 0) {
+              console.log(`🧹 系統自動清理了 ${deleteCount} 筆超過 30 天的已完成訂單。`);
+          }
+      } catch (e) {
+          console.error("自動清理過期訂單時發生錯誤：", e);
+      }
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>甜蜜果園下單系統</title>
+    <style>
+        body { font-family: "Microsoft JhengHei", sans-serif; max-width: 600px; margin: 20px auto; padding: 20px; background-color: #fce4ec; }
+        .container { background: white; padding: 30px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); position: relative; min-height: 600px;}
+        h2 { color: #d32f2f; text-align: center; margin-bottom: 5px; }
+        .step-indicator { display: flex; justify-content: center; margin-bottom: 25px; }
+        .step { width: 100px; text-align: center; font-weight: bold; color: #ccc; border-bottom: 3px solid #eee; padding-bottom: 5px; }
+        .step.active { color: #d32f2f; border-bottom: 3px solid #d32f2f; }
+        .product-tabs { display: flex; gap: 10px; margin-bottom: 20px; }
+        .tab-btn { flex: 1; padding: 15px; border: 2px solid #ddd; background: #fff; border-radius: 8px; cursor: pointer; text-align: center; font-weight: bold; }
+        .tab-btn.active { border-color: #d32f2f; background-color: #fff3e0; color: #d32f2f; }
+        .price-tag { text-align: center; font-size: 1.2em; color: #555; margin-bottom: 20px; background: #fafafa; padding: 10px; border-radius: 8px; border: 1px dashed #ccc; }
+        .price-highlight { color: #d32f2f; font-weight: bold; font-size: 1.5em; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; color: #444; }
+        input, select, textarea { width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+        .qty-selector { display: flex; align-items: center; justify-content: center; gap: 10px; }
+        .qty-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid #ddd; background: white; cursor: pointer; font-size: 1.2em; display: flex; align-items: center; justify-content: center; }
+        .qty-input { width: 80px; text-align: center; font-size: 1.5em; border: none; border-bottom: 2px solid #ddd; }
+        .summary-box { background-color: #fbe9e7; padding: 15px; border-radius: 8px; border-left: 5px solid #ff5722; margin-bottom: 20px; }
+        .total-row { display: flex; justify-content: space-between; font-weight: bold; color: #d32f2f; font-size: 1.3em; margin-top: 10px; border-top: 1px solid #ffccbc; padding-top: 10px; }
+        button { width: 100%; padding: 15px; background-color: #d32f2f; color: white; border: none; border-radius: 8px; font-size: 1.2em; cursor: pointer; font-weight: bold; }
+        .btn-secondary { background-color: #757575; margin-top: 10px; }
+        .step-content { display: none; }
+        .step-content.active { display: block; }
+        #closedOverlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.9); z-index: 100; display: none; flex-direction: column; justify-content: center; align-items: center; }
+        .shipping-note { font-size: 0.85em; color: #e65100; margin-top: 10px; background: #fff8e1; padding: 10px; border-radius: 5px; line-height: 1.4; }
+        #successMessage { display:none; text-align:center; padding: 30px 10px; }
+        .line-btn { background-color: #06C755; color: white; margin-top: 15px; border: none; }
+        .query-section { margin-top: 40px; padding-top: 20px; border-top: 2px dashed #ddd; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="closedOverlay">
+        <h2 style="border: 2px solid #d32f2f; padding: 20px; border-radius: 10px;">⛔ 暫停接單中</h2>
+    </div>
+
+    <div id="successMessage">
+        <div style="font-size: 4em;">✅</div>
+        <h2>下單已成功！</h2>
+        <p>您的專屬訂單編號：<br><strong id="resOrderID" style="font-size: 1.5em; color: #d32f2f;"></strong></p>
+        <p>請點擊下方綠色按鈕，跳轉 LINE 通知老闆：</p>
+        <button id="btnSendLine" class="line-btn">💬 一鍵回傳 LINE 確認</button>
+        <button onclick="location.reload()" class="btn-secondary" style="width:auto; padding: 10px 30px; margin-top: 20px;">回首頁</button>
+    </div>
+
+    <div id="mainForm">
+        <h2>甜蜜果園下單系統</h2>
+        <div class="step-indicator">
+            <div id="indicator1" class="step active">1. 選擇商品</div>
+            <div id="indicator2" class="step">2. 收件資訊</div>
+        </div>
+
+        <form id="orderForm">
+            <div id="step1" class="step-content active">
+                  <div class="product-tabs">
+                      <div id="tab-gift" class="tab-btn active" onclick="selectProduct('gift')">五斤禮盒</div>
+                      <div id="tab-one" class="tab-btn" onclick="selectProduct('one')">1斤透明盒</div>
+                  </div>
+
+                  <div class="price-tag">
+                      目前單價：<span id="displayPrice" class="price-highlight">700</span> 元 / <span id="displayUnit">盒</span>
+                  </div>
+
+                  <div class="form-group" style="text-align: center;">
+                      <label>訂購數量</label>
+                      <div class="qty-selector">
+                          <div class="qty-btn" onclick="adjustQty(-1)">-</div>
+                          <input type="number" id="quantity" value="1" class="qty-input" readonly>
+                          <div class="qty-btn" onclick="adjustQty(1)">+</div>
+                      </div>
+                      <div id="shippingNoteGift" class="shipping-note">
+                          🎁 禮盒運費：未滿 6 盒 200 元；滿 6 盒以上每盒 25 元。
+                      </div>
+                      <div id="shippingNoteOne" class="shipping-note" style="display:none;">
+                          🍅 透明盒運費：未滿 30 盒 200 元；<br><strong>滿 30 盒（含）以上，每 10 盒運費 50 元。</strong>
+                      </div>
+                  </div>
+
+                  <div class="summary-box">
+                      <div style="display:flex; justify-content:space-between;"><span>商品小計：</span><span id="productTotal">0</span></div>
+                      <div style="display:flex; justify-content:space-between;"><span>運費：</span><span id="shippingTotal">0</span></div>
+                      <div class="total-row"><span>總金額：</span><span id="grandTotal">0 元</span></div>
+                  </div>
+                  <button type="button" onclick="goToStep(2)">下一步：填寫收件資訊 👉</button>
+            </div>
+
+            <div id="step2" class="step-content">
+                  <div style="background:#f5f5f5; padding:10px; border-radius:8px; margin-bottom:15px; font-size:0.9em; border-left: 4px solid #d32f2f;">
+                      訂單內容：<span id="confirmProduct"></span> x <span id="confirmQty"></span><br>
+                      總金額（含運）：<strong id="confirmTotal" style="color:#d32f2f"></strong> 元
+                  </div>
+                  <div class="form-group"><label>收件人姓名 (B) *</label><input type="text" id="customerName" required></div>
+                  <div class="form-group"><label>聯絡電話 *</label><input type="tel" id="customerPhone" required></div>
+                  <div class="form-group"><label style="color:#00c300;">LINE 名稱 *</label><input type="text" id="lineName" required></div>
+                  <div class="form-group"><label>主要聯絡人 (A - 非必填)</label><input type="text" id="referrer" placeholder="介紹您的人或主要接單者"></div>
+                  <div class="form-group"><label>收件地址 *</label><input type="text" id="customerAddress" required></div>
+                  <div class="form-group">
+                      <label>付款方式 *</label>
+                      <select id="paymentMethod" required>
+                          <option value="匯款">匯款</option>
+                          <option value="貨到付款">貨到付款</option>
+                      </select>
+                  </div>
+                  <div class="form-group"><label>備註事項 (配送偏好)</label><textarea id="orderNote" rows="2" placeholder="例如：希望管理室代收、收件時間等"></textarea></div>
+                  
+                  <button type="submit" id="submitBtn">確認送出訂單</button>
+                  <button type="button" class="btn-secondary" onclick="goToStep(1)">返回修改</button>
+            </div>
+        </form>
+
+        <div class="query-section">
+            <h3 style="text-align: center; color: #555;">🔍 訂單狀態查詢</h3>
+            <div class="form-group">
+                 <input type="tel" id="queryPhone" placeholder="輸入下單時的手機號碼">
+                 <button onclick="queryOrder()" class="btn-secondary" style="margin-top:10px; background: #5c6bc0;">查詢我的訂單</button>
+            </div>
+            <div id="queryResult"></div>
+        </div>
+    </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyBox8U3lDyh1dVTBMgDVjY8R28X0qeVgRE",
+    authDomain: "sweet-orchard.firebaseapp.com",
+    projectId: "sweet-orchard",
+    storageBucket: "sweet-orchard.firebasestorage.app",
+    messagingSenderId: "989105837729",
+    appId: "1:989105837729:web:35047c69adfb18542a82e0"
+   };
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+
+  let prices = { gift: 700, gift2: 650, one: 0 };
+  let currentProduct = 'gift';
+  let currentCosts = { pTotal: 0, sTotal: 0, total: 0 };
+
+  db.collection("settings").doc("prices").onSnapshot(doc => {
+      if(doc.exists){
+          const data = doc.data();
+          prices.gift = data.priceGiftBox || 700;
+          prices.gift2 = data.priceGiftBox2 || 650;
+          prices.one = data.priceOneCatty || 0;
+          document.getElementById("closedOverlay").style.display = data.storeOpen === false ? "flex" : "none";
+          calculateTotal();
+      }
+  });
+
+  function selectProduct(type) {
+      currentProduct = type;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + type).classList.add('active');
+      document.getElementById('quantity').value = (type === 'one' ? 10 : 1);
+      document.getElementById('shippingNoteGift').style.display = (type === 'gift' ? 'block' : 'none');
+      document.getElementById('shippingNoteOne').style.display = (type === 'one' ? 'block' : 'none');
+      calculateTotal();
+   }
+
+  function adjustQty(delta) {
+      const input = document.getElementById("quantity");
+      const step = (currentProduct === 'one' ? 10 : 1);
+      let val = parseInt(input.value) + (delta * step);
+      if(val < step) val = step;
+      input.value = val;
+      calculateTotal();
+   }
+
+  function calculateTotal() {
+      const qty = parseInt(document.getElementById("quantity").value) || 1;
+      let uPrice = (currentProduct === 'gift') ? (qty >= 2 ? prices.gift2 : prices.gift) : prices.one;
+      let sTotal = 0;
+      if(currentProduct === 'gift') { sTotal = (qty >= 6) ? qty * 25 : 200; } 
+      else { sTotal = (qty < 30) ? 200 : Math.ceil(qty / 10) * 50; }
+      let pTotal = qty * uPrice;
+      let total = pTotal + sTotal;
+      document.getElementById("displayPrice").innerText = uPrice;
+      document.getElementById("productTotal").innerText = pTotal;
+      document.getElementById("shippingTotal").innerText = sTotal;
+      document.getElementById("grandTotal").innerText = total + " 元";
+      document.getElementById("confirmProduct").innerText = (currentProduct==='gift'?'五斤禮盒':'一斤透明盒');
+      document.getElementById("confirmQty").innerText = qty + (currentProduct==='gift'?'盒':'斤');
+      document.getElementById("confirmTotal").innerText = total;
+      currentCosts = { pTotal, sTotal, total, uPrice };
+   }
+
+  function goToStep(s) {
+      document.querySelectorAll('.step-content').forEach(c => c.classList.remove('active'));
+      document.getElementById('step'+s).classList.add('active');
+      document.querySelectorAll('.step').forEach(i => i.classList.remove('active'));
+      document.getElementById('indicator'+s).classList.add('active');
+      window.scrollTo(0,0);
+   }
+
+  document.getElementById("orderForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const btn = document.getElementById("submitBtn");
+      btn.disabled = true; btn.innerText = "提交訂單中...";
+      
+      const phone = document.getElementById("customerPhone").value;
+      const name = document.getElementById("customerName").value;
+      const referrer = document.getElementById("referrer").value || "無";
+
+      const now = new Date();
+      const dateID = now.getFullYear() + String(now.getMonth()+1).padStart(2,'0') + String(now.getDate()).padStart(2,'0');
+      const orderID = `${dateID}-${phone.slice(-4)}`;
+
+      const orderData = {
+          orderID: orderID,
+          customerName: name,
+          customerPhone: phone,
+          lineName: document.getElementById("lineName").value,
+          referrer: referrer,
+          customerAddress: document.getElementById("customerAddress").value,
+          paymentMethod: document.getElementById("paymentMethod").value,
+          productName: (currentProduct==='gift'?'五斤禮盒':'一斤透明盒'),
+          quantity: parseInt(document.getElementById("quantity").value),
+          unitPrice: currentCosts.uPrice,
+          shippingCost: currentCosts.sTotal,
+          totalPrice: currentCosts.total,
+          note: document.getElementById("orderNote").value,
+          adminNote: "",
+          status: "待處理",
+          orderTime: firebase.firestore.FieldValue.serverTimestamp()
+      };
+
+      try {
+          await db.collection("orders").doc(orderID).set(orderData);
+          document.getElementById("mainForm").style.display = "none";
+          document.getElementById("successMessage").style.display = "block";
+          document.getElementById("resOrderID").innerText = orderID;
+
+          // LINE 跳轉修正與編碼處理
+          const lineText = `您好，我是 ${name}，我已下單！\n編號：${orderID}\n主要聯絡人：${referrer}`;
+          document.getElementById("btnSendLine").onclick = () => {
+              const encodedMsg = encodeURIComponent(lineText);
+              window.location.href = `https://line.me/R/msg/text/?${encodedMsg}`;
+              setTimeout(() => { window.location.href = "https://line.me/ti/p/v2LocZL8my"; }, 1500);
+          };
+          window.scrollTo(0,0);
+      } catch (error) {
+          alert("下單失敗：" + error.message);
+          btn.disabled = false; btn.innerText = "確認送出訂單";
+      }
+  });
+
+  async function queryOrder() {
+      const phone = document.getElementById("queryPhone").value;
+      const resDiv = document.getElementById("queryResult");
+      if(!phone) { alert("請輸入電話"); return; }
+      resDiv.innerHTML = "查詢中...";
+      
+      try {
+          // 利用您建立的複合索引進行高效查詢
+          const snap = await db.collection("orders")
+                             .where("customerPhone", "==", phone)
+                             .orderBy("orderTime", "desc")
+                             .limit(3)
+                             .get();
+          
+          if(snap.empty) { 
+              resDiv.innerHTML = "<p style='color:red'>找不到訂單，請確認手機號碼是否正確。</p>"; 
+          } else {
+              let html = "<h4>您的最近訂單：</h4><ul>";
+              snap.forEach(doc => { 
+                  const d = doc.data(); 
+                  html += `<li style="margin-bottom:10px; border-bottom:1px solid #eee; padding-bottom:5px;">
+                               編號：${d.orderID}<br>狀態：<strong style="color:blue">${d.status}</strong>
+                           </li>`; 
+              });
+              html += "</ul>";
+              resDiv.innerHTML = html;
+          }
+      } catch(e) {
+          console.error(e);
+          resDiv.innerHTML = `<p style='color:red'>目前無法執行查詢，請稍後再試。</p>`;
+      }
+   }
+</script>
+</body>
+</html>
